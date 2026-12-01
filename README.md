@@ -36,5 +36,5 @@ bloodplus-web/
 
 프로젝트 루트의 `run-windows.cmd`를 더블클릭합니다. 서버가 시작되면 [http://localhost:8080](http://localhost:8080)에 접속합니다. 종료는 실행 창에서 **Ctrl+C**를 누릅니다.
 
-현재는 Oracle 없이 실행되는 **memory 모드**입니다. 서버를 재시작하면 메모리의 변경 데이터는 초기화됩니다.
+현재는 `SpringConfig.java`에서 **JdbcTemplate(Oracle) 모드**로 고정돼 있어서 Oracle이 켜져 있어야 합니다. DB 없이 돌려보려면 `SpringConfig.java`에서 `MemoryBloodRepository` 줄을 쓰면 되고, 이때는 서버를 재시작하면 변경 데이터가 초기화됩니다.
 
