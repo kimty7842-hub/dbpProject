@@ -1,0 +1,203 @@
+-- =====================================================================
+-- 헌혈 이력 기반 혜택 통합 관리 시스템 : 스키마 (Oracle)
+-- 자바 프로그램이 기대하는 테이블, 시퀀스, 프로시저, 트리거입니다.
+--
+-- 실행 방법: SQL Developer 에서 "스크립트 실행(F5)"
+-- 다시 만들 때: drop_all.sql 을 먼저 실행
+-- 이름을 다르게 만들었다면: src/main/java/bloodplus/repository/Sql.java 한 파일만 고치면 됩니다.
+--
+-- 문자 컬럼은 VARCHAR2(n CHAR) (글자 수 기준)로 만듭니다.
+-- 바이트 기준이면 한글 한 글자가 3바이트라 이름, 혜택명이 조금만 길어도 ORA-12899 가 납니다.
+-- =====================================================================
+
+-- ---------- 테이블 (계획서 2.3 릴레이션 스키마) ----------
+CREATE TABLE MEMBER (
+    member_id   VARCHAR2(20 CHAR)  PRIMARY KEY,          -- 아이디
+    password    VARCHAR2(100 CHAR) NOT NULL,             -- 비밀번호 (실서비스라면 STANDARD_HASH 로 저장)
+    name        VARCHAR2(30 CHAR)  NOT NULL,             -- 이름
+    phone       VARCHAR2(20 CHAR),                       -- 연락처
+    address     VARCHAR2(200 CHAR)                       -- 주소
+);
+
+CREATE TABLE DONATION (
+    donation_no     NUMBER        PRIMARY KEY,      -- 헌혈번호
+    member_id       VARCHAR2(20 CHAR)  NOT NULL REFERENCES MEMBER(member_id) ON DELETE CASCADE,
+    donation_date   DATE          NOT NULL,         -- 헌혈일자
+    donation_type   VARCHAR2(10 CHAR)  NOT NULL CHECK (donation_type IN ('전혈', '혈장', '혈소판')),
+    donation_region VARCHAR2(10 CHAR)  NOT NULL          -- 헌혈지역
+);
+
+CREATE TABLE BENEFIT (
+    benefit_no      NUMBER        PRIMARY KEY,      -- 혜택번호
+    benefit_name    VARCHAR2(100 CHAR) NOT NULL,         -- 혜택명
+    required_count  NUMBER        NOT NULL CHECK (required_count >= 1), -- 필요헌혈횟수
+    apply_start     DATE,                           -- 응모시작일 (NULL = 상시)
+    apply_end       DATE,                           -- 응모종료일
+    gift_type       VARCHAR2(30 CHAR)  NOT NULL,         -- 선물종류
+    target_type     VARCHAR2(10 CHAR),                   -- 조건 확장: 대상 헌혈종류 (NULL = 전체)
+    target_region   VARCHAR2(10 CHAR),                   -- 조건 확장: 대상 지역, 회원 주소와 비교 (NULL = 전국)
+    CONSTRAINT CK_BENEFIT_PERIOD CHECK (apply_start IS NULL OR apply_start <= apply_end)
+);
+
+CREATE TABLE BENEFIT_GRANT (
+    grant_no     NUMBER        PRIMARY KEY,         -- 지급번호
+    member_id    VARCHAR2(20 CHAR)  NOT NULL REFERENCES MEMBER(member_id) ON DELETE CASCADE,
+    benefit_no   NUMBER        NOT NULL REFERENCES BENEFIT(benefit_no),
+    grant_date   DATE          DEFAULT SYSDATE NOT NULL, -- 지급일자
+    grant_status VARCHAR2(20 CHAR)  DEFAULT '지급 대기' NOT NULL
+                 CHECK (grant_status IN ('지급 대기', '지급 완료', '사용 완료')), -- 지급상태
+    CONSTRAINT UQ_GRANT_MEMBER_BENEFIT UNIQUE (member_id, benefit_no)        -- 중복 지급 방지
+);
+
+CREATE TABLE BENEFIT_USAGE (
+    usage_no    NUMBER        PRIMARY KEY,          -- 사용번호
+    member_id   VARCHAR2(20 CHAR)  NOT NULL REFERENCES MEMBER(member_id) ON DELETE CASCADE,
+    benefit_no  NUMBER        NOT NULL REFERENCES BENEFIT(benefit_no),
+    usage_date  DATE          DEFAULT SYSDATE NOT NULL -- 사용일자
+);
+
+CREATE SEQUENCE SEQ_DONATION;
+CREATE SEQUENCE SEQ_GRANT;
+CREATE SEQUENCE SEQ_USAGE;
+
+-- ---------- 트리거 검사를 잠시 끄는 스위치 (회원 탈퇴 시 연쇄 삭제용) ----------
+CREATE OR REPLACE PACKAGE PKG_GRANT AS
+    g_bypass BOOLEAN := FALSE;
+END PKG_GRANT;
+/
+
+-- ---------- ① 저장 프로시저 : 회원별 지급 대상 혜택 선정 ----------
+CREATE OR REPLACE PROCEDURE SP_FIND_ELIGIBLE_BENEFITS (
+    p_member_id IN  VARCHAR2,
+    p_result    OUT SYS_REFCURSOR
+) AS
+    v_address MEMBER.address%TYPE;
+BEGIN
+    SELECT address INTO v_address FROM MEMBER WHERE member_id = p_member_id;
+
+    OPEN p_result FOR
+        SELECT benefit_no, benefit_name, required_count, apply_start, apply_end,
+               gift_type, target_type, target_region, my_count
+        FROM (
+            SELECT b.*,
+                   (SELECT COUNT(*) FROM DONATION d
+                     WHERE d.member_id = p_member_id
+                       AND (b.target_type IS NULL OR d.donation_type = b.target_type)) AS my_count
+            FROM BENEFIT b
+            WHERE (b.apply_start IS NULL OR TRUNC(SYSDATE) BETWEEN b.apply_start AND b.apply_end)   -- 응모 기간
+              AND (b.target_region IS NULL OR INSTR(v_address, b.target_region) > 0)                -- 주소(지역)
+              AND NOT EXISTS (SELECT 1 FROM BENEFIT_GRANT g                                         -- 중복 지급 제외
+                               WHERE g.member_id = p_member_id AND g.benefit_no = b.benefit_no)
+        )
+        WHERE my_count >= required_count
+        ORDER BY benefit_no;
+END;
+/
+
+-- ---------- 회원 탈퇴 ----------
+CREATE OR REPLACE PROCEDURE SP_DELETE_MEMBER (p_member_id IN VARCHAR2) AS
+BEGIN
+    PKG_GRANT.g_bypass := TRUE;
+    DELETE FROM MEMBER WHERE member_id = p_member_id;   -- 헌혈 이력, 지급 이력, 사용 이력은 CASCADE 로 함께 삭제
+    PKG_GRANT.g_bypass := FALSE;
+EXCEPTION
+    WHEN OTHERS THEN
+        PKG_GRANT.g_bypass := FALSE;
+        RAISE;
+END;
+/
+
+-- ---------- ② 트리거 : 지급 정보 등록/변경/삭제 검증 ----------
+CREATE OR REPLACE TRIGGER TRG_GRANT_CHECK
+BEFORE INSERT OR UPDATE OF grant_status OR DELETE ON BENEFIT_GRANT
+FOR EACH ROW
+DECLARE
+    v_b    BENEFIT%ROWTYPE;
+    v_addr MEMBER.address%TYPE;
+    v_cnt  NUMBER;
+BEGIN
+    IF INSERTING THEN
+        SELECT * INTO v_b FROM BENEFIT WHERE benefit_no = :NEW.benefit_no;
+        SELECT address INTO v_addr FROM MEMBER WHERE member_id = :NEW.member_id;
+
+        IF v_b.apply_start IS NOT NULL AND TRUNC(SYSDATE) NOT BETWEEN v_b.apply_start AND v_b.apply_end THEN
+            RAISE_APPLICATION_ERROR(-20001, '응모 기간이 아닌 혜택입니다.');
+        END IF;
+
+        IF v_b.target_region IS NOT NULL AND INSTR(v_addr, v_b.target_region) = 0 THEN
+            RAISE_APPLICATION_ERROR(-20003, v_b.target_region || ' 지역 거주 회원만 응모할 수 있습니다.');
+        END IF;
+
+        SELECT COUNT(*) INTO v_cnt FROM DONATION
+         WHERE member_id = :NEW.member_id
+           AND (v_b.target_type IS NULL OR donation_type = v_b.target_type);
+
+        IF v_cnt < v_b.required_count THEN
+            RAISE_APPLICATION_ERROR(-20002, '지급 조건을 충족하지 않습니다. '
+                || NVL2(v_b.target_type, v_b.target_type || ' 헌혈 ', '헌혈 ')
+                || v_b.required_count || '회가 필요한데 지금 ' || v_cnt || '회입니다.');
+        END IF;
+
+        :NEW.grant_date := TRUNC(SYSDATE);
+        -- 모바일로 받는 선물은 바로 지급 완료, 현물은 헌혈의집에서 받을 때까지 지급 대기
+        IF v_b.gift_type IN ('모바일 쿠폰', '영화관람권') THEN
+            :NEW.grant_status := '지급 완료';
+        ELSE
+            :NEW.grant_status := '지급 대기';
+        END IF;
+
+    ELSIF UPDATING THEN
+        IF NOT ((:OLD.grant_status = '지급 대기' AND :NEW.grant_status = '지급 완료')
+             OR (:OLD.grant_status = '지급 완료' AND :NEW.grant_status = '사용 완료')) THEN
+            IF :OLD.grant_status = '사용 완료' THEN
+                RAISE_APPLICATION_ERROR(-20004, '이미 사용한 혜택입니다.');
+            ELSE
+                RAISE_APPLICATION_ERROR(-20004, '아직 지급되지 않은 혜택은 사용할 수 없습니다.');
+            END IF;
+        END IF;
+
+    ELSIF DELETING THEN
+        IF NOT PKG_GRANT.g_bypass AND :OLD.grant_status <> '지급 대기' THEN
+            RAISE_APPLICATION_ERROR(-20005, '이미 지급된 혜택은 응모를 취소할 수 없습니다.');
+        END IF;
+    END IF;
+END;
+/
+
+-- ---------- ② 트리거 : 사용 처리 시 사용 이력 자동 기록 ----------
+CREATE OR REPLACE TRIGGER TRG_GRANT_USAGE
+AFTER UPDATE OF grant_status ON BENEFIT_GRANT
+FOR EACH ROW
+WHEN (OLD.grant_status = '지급 완료' AND NEW.grant_status = '사용 완료')
+BEGIN
+    INSERT INTO BENEFIT_USAGE (usage_no, member_id, benefit_no, usage_date)
+    VALUES (SEQ_USAGE.NEXTVAL, :NEW.member_id, :NEW.benefit_no, SYSDATE);
+END;
+/
+
+-- ---------- 예시 데이터 ----------
+INSERT INTO BENEFIT VALUES (1, '첫 헌혈 환영 선물', 1, NULL, NULL, '기념품', NULL, NULL);
+INSERT INTO BENEFIT VALUES (2, '헌혈 10회 달성 기념품', 10, NULL, NULL, '기념품', NULL, NULL);
+INSERT INTO BENEFIT VALUES (3, '헌혈유공장 은장 (30회)', 30, NULL, NULL, '유공장', NULL, NULL);
+INSERT INTO BENEFIT VALUES (4, '헌혈유공장 금장 (50회)', 50, NULL, NULL, '유공장', NULL, NULL);
+INSERT INTO BENEFIT VALUES (5, '혈장 헌혈 5회 감사 쿠폰', 5, NULL, NULL, '모바일 쿠폰', '혈장', NULL);
+INSERT INTO BENEFIT VALUES (6, '부산 연말 헌혈 이벤트 영화관람권', 1, DATE '2026-11-01', DATE '2026-12-31', '영화관람권', NULL, '부산');
+INSERT INTO BENEFIT VALUES (7, '서울 가을 헌혈 이벤트 커피 쿠폰', 1, DATE '2026-09-01', DATE '2026-10-31', '모바일 쿠폰', NULL, '서울');
+INSERT INTO BENEFIT VALUES (8, '겨울철 헌혈 캠페인 쿠폰 (3회)', 3, DATE '2026-12-01', DATE '2027-02-28', '모바일 쿠폰', NULL, NULL);
+
+INSERT INTO MEMBER VALUES ('user01', '1234', '김민수', '010-2000-5000', '서울특별시 강남구 테헤란로 12');
+INSERT INTO MEMBER VALUES ('user02', '1234', '이영희', '010-2137-5311', '부산광역시 부산진구 가야대로 45');
+
+-- user01: 헌혈 29회, user02: 헌혈 9회 (두 달 간격, 세 번 중 한 번은 혈장)
+BEGIN
+    FOR i IN 1 .. 29 LOOP
+        INSERT INTO DONATION VALUES (SEQ_DONATION.NEXTVAL, 'user01', DATE '2026-10-15' - (29 - i) * 50,
+                                     CASE WHEN MOD(i, 3) = 0 THEN '혈장' ELSE '전혈' END, '서울');
+    END LOOP;
+    FOR i IN 1 .. 9 LOOP
+        INSERT INTO DONATION VALUES (SEQ_DONATION.NEXTVAL, 'user02', DATE '2026-09-20' - (9 - i) * 50,
+                                     CASE WHEN MOD(i, 3) = 0 THEN '혈장' ELSE '전혈' END, '부산');
+    END LOOP;
+END;
+/
+COMMIT;

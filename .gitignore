@@ -3,3 +3,7 @@ build/
 out/
 .idea/
 *.iml
+.tools/
+run.log
+.DS_Store
+~$*
