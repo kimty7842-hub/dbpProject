@@ -1,6 +1,6 @@
 # 헌혈플러스 (12조) DB 적용 안내
 
-프로그램은 Spring Boot 웹 프로젝트입니다. 지금은 DB 없이 메모리 데이터로 돌아가게 되어 있고, 아래 순서대로 하면 Oracle에 연결됩니다.
+프로그램은 Spring Boot 웹 프로젝트입니다. 지금은 `SpringConfig.java`에서 JdbcTemplate(Oracle)로 고정돼 있어서 Oracle이 켜져 있어야 돌아갑니다. 아래 순서대로 DB 만들고 접속 정보만 맞추면 됩니다.
 
 ## 1. 스키마 만들기 (SQL Developer)
 
@@ -23,20 +23,26 @@
 `src/main/resources/application.properties`
 
 ```
-app.repository=jdbctemplate          # 또는 jdbc (순수 JDBC)
 spring.datasource.url=jdbc:oracle:thin:@localhost:1521:XE
 # 21c XE 에서 계정이 PDB 에 있으면: jdbc:oracle:thin:@//localhost:1521/XEPDB1
 spring.datasource.username=계정
 spring.datasource.password=비밀번호
 ```
 
+`app.repository` 값은 지금 안 씁니다. 저장소를 바꾸려면 `src/main/java/bloodplus/SpringConfig.java`에서 `return` 줄 하나만 남기면 됩니다.
+
+- `JdbcTemplateBloodRepository`: 지금 설정 (Oracle + JdbcTemplate)
+- `JdbcBloodRepository`: Oracle + 순수 JDBC
+- `MemoryBloodRepository`: DB 없이 메모리로 실행
+
 ## 4. 실행
 
 - **IntelliJ**: `build.gradle`을 열고 `BloodplusApplication`을 실행합니다(JDK 17 이상).
+- **윈도우, IntelliJ 없이**: `run-windows.cmd`를 더블클릭합니다.
 - **맥, IntelliJ 없이**: `run.command`를 더블클릭합니다.
 - 브라우저에서 `http://localhost:8080`에 접속하고, 예시 데이터 계정 `user01` / `1234`로 로그인합니다.
 
-연결에 실패하면 화면에는 "지금은 서비스에 연결할 수 없어요"가 뜨고, 실제 원인(ORA 코드)은 실행 콘솔과 상단 **SQL 로그** 메뉴에 나옵니다.
+연결에 실패하면 화면에는 "지금은 서비스에 연결할 수 없어요"가 뜨고, 실제 원인(ORA 코드)은 상단 **SQL 로그** 메뉴에 나옵니다.
 
 ## 결과보고서용 코드 위치
 
