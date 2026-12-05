@@ -65,6 +65,9 @@ public class BenefitService {
                 .map(BenefitGrant::getStatus).findFirst().orElse(BenefitGrant.WAITING);
     }
 
+    // ⑤ 수령 (UPDATE 지급 대기 → 지급 완료, 트리거가 상태 검사)
+    public void receive(int grantNo, String memberId) { repository.receiveGrant(grantNo, memberId); }
+
     // ⑤ 사용 (UPDATE → 트리거가 사용 이력 기록)
     public void use(int grantNo, String memberId) { repository.useGrant(grantNo, memberId); }
 

@@ -40,6 +40,7 @@ public interface BloodRepository {
 
     // ---------- ⑤ 변경 구문 → ② 트리거 자동 실행
     void insertGrant(String memberId, int benefitNo);      // 응모: 트리거가 조건 검사
+    void receiveGrant(int grantNo, String memberId);       // 수령: 트리거가 상태 검사 (지급 대기 -> 지급 완료)
     void useGrant(int grantNo, String memberId);           // 사용: 트리거가 상태 검사, 사용 이력 기록
     void deleteGrant(int grantNo, String memberId);        // 응모 취소: 트리거가 삭제 가능 여부 검사
 

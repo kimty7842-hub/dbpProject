@@ -92,6 +92,7 @@ public class BenefitController {
             String status = benefitService.apply(loginId, no);                                  // ⑤ INSERT → 트리거
             redirect.addFlashAttribute("notice", "'" + name + "'에 응모했습니다. "
                     + (BenefitGrant.GRANTED.equals(status) ? "바로 지급돼서 내 혜택에서 사용할 수 있습니다." : "지급 대기 중입니다. 헌혈의집에서 받을 수 있습니다."));
+            return "redirect:/mine";                                                             // 화면설계서 SCR-06: 성공하면 내 혜택으로
         } catch (DbException e) {
             redirect.addFlashAttribute("error", "응모할 수 없습니다. " + e.getMessage());          // 트리거가 막은 이유
         }

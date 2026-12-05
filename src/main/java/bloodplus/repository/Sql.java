@@ -59,6 +59,7 @@ public final class Sql {
 
     // ------------------------------------------------------------ 혜택 지급 BENEFIT_GRANT (⑤ → ② 트리거)
     public static final String INSERT_GRANT = "INSERT INTO BENEFIT_GRANT (grant_no, member_id, benefit_no, grant_date, grant_status) VALUES (SEQ_GRANT.NEXTVAL, ?, ?, SYSDATE, '지급 대기')";
+    public static final String RECEIVE_GRANT = "UPDATE BENEFIT_GRANT SET grant_status = '지급 완료' WHERE grant_no = ? AND member_id = ?";
     public static final String USE_GRANT = "UPDATE BENEFIT_GRANT SET grant_status = '사용 완료' WHERE grant_no = ? AND member_id = ?";
     public static final String DELETE_GRANT = "DELETE FROM BENEFIT_GRANT WHERE grant_no = ? AND member_id = ?";
     public static final String FIND_GRANTS =
