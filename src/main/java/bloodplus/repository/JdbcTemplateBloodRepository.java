@@ -146,6 +146,11 @@ public class JdbcTemplateBloodRepository implements BloodRepository {
         }
     }
 
+    @Override public void receiveGrant(int grantNo, String memberId) {
+        SqlLog.trigger("-- 트리거가 상태 변경을 검사");
+        update(Sql.RECEIVE_GRANT, "수령 처리하지 못했습니다.", grantNo, memberId);
+    }
+
     @Override public void useGrant(int grantNo, String memberId) {
         SqlLog.trigger("-- 트리거가 상태 변경을 검사하고 사용 이력을 기록");
         update(Sql.USE_GRANT, "사용 처리하지 못했습니다.", grantNo, memberId);

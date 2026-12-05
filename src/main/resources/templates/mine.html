@@ -32,7 +32,12 @@
           <td th:text="${g.giftType}">유공장</td>
           <td class="num" th:text="${g.dateText}">2026.10.20</td>
           <td class="nowrap" th:text="${g.status}">지급 완료</td>
-          <td style="text-align:right">
+          <td style="text-align:right; white-space:nowrap">
+            <!-- ⑤ 수령: UPDATE 지급 대기 → 지급 완료 (트리거가 상태 검사) -->
+            <form th:if="${g.waiting}" th:action="@{/mine/{no}/receive(no=${g.no})}" method="post" onsubmit="return confirm('헌혈의집에서 이 혜택을 받으셨습니까?');">
+              <input type="hidden" name="name" th:value="${g.benefitName}">
+              <button class="btn btn-primary btn-sm" type="submit">수령 확인</button>
+            </form>
             <!-- ⑤ 사용: UPDATE → 트리거가 사용 이력 자동 기록 -->
             <form th:if="${g.granted}" th:action="@{/mine/{no}/use(no=${g.no})}" method="post" onsubmit="return confirm('이 혜택을 사용하시겠습니까? 사용하면 되돌릴 수 없습니다.');">
               <input type="hidden" name="name" th:value="${g.benefitName}">
@@ -48,7 +53,7 @@
         </tbody>
       </table>
     </div>
-    <p class="muted" style="margin-top:12px">지급 대기 혜택은 헌혈의집에서 받을 수 있고, 받기 전에는 응모를 취소할 수 있습니다. 지급 완료된 혜택은 사용하기를 누르면 사용 처리됩니다.</p>
+    <p class="muted" style="margin-top:12px">지급 대기 혜택은 헌혈의집에서 받은 뒤 수령 확인을 누르면 지급 완료가 되고, 받기 전에는 응모를 취소할 수 있습니다. 지급 완료된 혜택은 사용하기를 누르면 사용 처리됩니다.</p>
   </section>
 
   <!-- 사용 이력 (BENEFIT_USAGE ⋈ BENEFIT) : 트리거가 기록 -->

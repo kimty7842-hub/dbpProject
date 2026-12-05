@@ -15,6 +15,7 @@ import java.util.List;
 /**
  * 내 혜택
  *  GET  /mine                 : ③ 지급 이력, 사용 이력 (BENEFIT 조인)
+ *  POST /mine/{grantNo}/receive: ⑤ UPDATE 지급 대기 → 지급 완료, 트리거가 상태 검사
  *  POST /mine/{grantNo}/use   : ⑤ UPDATE → 트리거가 상태 검사 + 사용 이력 자동 기록
  *  POST /mine/{grantNo}/cancel: ⑤ DELETE → 트리거가 삭제 가능 여부 검사
  */
@@ -35,6 +36,18 @@ public class MyBenefitController {
         model.addAttribute("grants", grants);
         model.addAttribute("usages", usages);
         return "mine";
+    }
+
+    @PostMapping("/mine/{grantNo}/receive")
+    public String receive(@SessionAttribute(WebConfig.LOGIN_ID) String loginId, @PathVariable("grantNo") int grantNo,
+                          @RequestParam(value = "name", required = false) String name, RedirectAttributes redirect) {
+        try {
+            benefitService.receive(grantNo, loginId);
+            redirect.addFlashAttribute("notice", (name == null ? "혜택" : "'" + name + "'") + "을(를) 받았습니다. 이제 사용할 수 있습니다.");
+        } catch (DbException e) {
+            redirect.addFlashAttribute("error", "수령 처리하지 못했습니다. " + e.getMessage());
+        }
+        return "redirect:/mine";
     }
 
     @PostMapping("/mine/{grantNo}/use")

@@ -187,6 +187,16 @@ public class MemoryBloodRepository implements BloodRepository {
         SqlLog.ok("COMMIT");
     }
 
+    @Override public synchronized void receiveGrant(int grantNo, String memberId) {
+        SqlLog.change("UPDATE BENEFIT_GRANT SET grant_status = '" + BenefitGrant.GRANTED + "' WHERE grant_no = " + grantNo + " AND member_id = '" + memberId + "'");
+        BenefitGrant g = grant(grantNo, memberId);
+        SqlLog.trigger("트리거 동작(메모리 모드 대체): 상태 변경 검사");
+        // TRG_GRANT_CHECK 와 같은 규칙: 지급 대기 -> 지급 완료만 허용
+        if (!g.isWaiting()) raise(20004, g.isUsed() ? "이미 사용한 혜택입니다." : "아직 지급되지 않은 혜택은 사용할 수 없습니다.");
+        g.setStatus(BenefitGrant.GRANTED);
+        SqlLog.ok("COMMIT");
+    }
+
     @Override public synchronized void useGrant(int grantNo, String memberId) {
         SqlLog.change("UPDATE BENEFIT_GRANT SET grant_status = '" + BenefitGrant.USED + "' WHERE grant_no = " + grantNo + " AND member_id = '" + memberId + "'");
         BenefitGrant g = grant(grantNo, memberId);
