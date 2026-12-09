@@ -40,7 +40,7 @@ spring.datasource.password=비밀번호
 - **IntelliJ**: `build.gradle`을 열고 `BloodplusApplication`을 실행합니다(JDK 17 이상).
 - **윈도우, IntelliJ 없이**: `run-windows.cmd`를 더블클릭합니다.
 - **맥, IntelliJ 없이**: `run.command`를 더블클릭합니다.
-- 브라우저에서 `http://localhost:8080`에 접속하고, 예시 데이터 계정 `user01` / `1234`로 로그인합니다.
+- 브라우저에서 `http://localhost:8080`에 접속하고, 예시 데이터 계정 `user01`~`user20` / `1234`로 로그인합니다.
 
 연결에 실패하면 화면에는 "지금은 서비스에 연결할 수 없어요"가 뜨고, 실제 원인(ORA 코드)은 상단 **SQL 로그** 메뉴에 나옵니다.
 
