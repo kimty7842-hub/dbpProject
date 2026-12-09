@@ -185,18 +185,49 @@ INSERT INTO BENEFIT VALUES (6, '부산 연말 헌혈 이벤트 영화관람권',
 INSERT INTO BENEFIT VALUES (7, '서울 가을 헌혈 이벤트 커피 쿠폰', 1, DATE '2026-09-01', DATE '2026-10-31', '모바일 쿠폰', NULL, '서울');
 INSERT INTO BENEFIT VALUES (8, '겨울철 헌혈 캠페인 쿠폰 (3회)', 3, DATE '2026-12-01', DATE '2027-02-28', '모바일 쿠폰', NULL, NULL);
 
-INSERT INTO MEMBER VALUES ('user01', '1234', '김민수', '010-2000-5000', '서울특별시 강남구 테헤란로 12');
-INSERT INTO MEMBER VALUES ('user02', '1234', '이영희', '010-2137-5311', '부산광역시 부산진구 가야대로 45');
-
--- user01: 헌혈 29회, user02: 헌혈 9회 (두 달 간격, 세 번 중 한 번은 혈장)
+-- 회원 user01~user20 (비밀번호 1234)과 헌혈 이력. 메모리 모드(MemoryBloodRepository)와 같은 데이터
+DECLARE
+    TYPE t_str IS TABLE OF VARCHAR2(200);
+    TYPE t_num IS TABLE OF NUMBER;
+    TYPE t_don IS TABLE OF DONATION%ROWTYPE INDEX BY PLS_INTEGER;
+    v_names  t_str := t_str('김민수', '이영희', '박지훈', '최수진', '정다은', '강현우', '조은비', '윤서준', '장하늘', '임도윤',
+                            '신예린', '권태양', '황보라', '송민재', '배수아', '홍준기', '문서윤', '양지호', '노하은', '서동현');
+    v_addrs  t_str := t_str('서울특별시 강남구 테헤란로 12', '부산광역시 부산진구 가야대로 45', '대전광역시 유성구 대학로 99',
+                            '인천광역시 남동구 구월로 8', '광주광역시 북구 용봉로 77', '대구광역시 수성구 달구벌대로 210',
+                            '울산광역시 남구 삼산로 31', '경기도 수원시 팔달구 효원로 5', '부산광역시 해운대구 센텀로 20',
+                            '서울특별시 마포구 월드컵로 101', '대전광역시 서구 둔산로 15', '경기도 성남시 분당구 판교로 33',
+                            '인천광역시 연수구 송도과학로 2', '대구광역시 중구 동성로 60', '광주광역시 서구 상무대로 18',
+                            '서울특별시 송파구 올림픽로 300', '울산광역시 중구 성안로 11', '부산광역시 사하구 낙동대로 88',
+                            '경기도 고양시 일산동구 중앙로 40', '대전광역시 중구 대종로 7');
+    v_region t_str := t_str('서울', '부산', '대전', '인천', '광주', '대구', '울산', '경기', '부산', '서울',
+                            '대전', '경기', '인천', '대구', '광주', '서울', '울산', '부산', '경기', '대전');
+    v_counts t_num := t_num(29, 9, 49, 15, 3, 31, 0, 22, 1, 55, 5, 12, 0, 28, 7, 40, 9, 2, 18, 50);   -- 헌혈 횟수
+    v_last   t_str := t_str('2026-10-15', '2026-09-20', '2026-10-01', '2026-08-10', '2026-07-22', '2026-10-28', '2026-01-01',
+                            '2026-09-05', '2026-11-02', '2026-10-20', '2026-06-01', '2026-10-10', '2026-01-01', '2026-09-30',
+                            '2026-05-15', '2026-10-05', '2026-08-25', '2026-03-10', '2026-07-07', '2026-10-30');      -- 마지막 헌혈일
+    v_id  MEMBER.member_id%TYPE;
+    v_day DATE;
+    v_don t_don;
 BEGIN
-    FOR i IN 1 .. 29 LOOP
-        INSERT INTO DONATION VALUES (SEQ_DONATION.NEXTVAL, 'user01', DATE '2026-10-15' - (29 - i) * 50,
-                                     CASE WHEN MOD(i, 3) = 0 THEN '혈장' ELSE '전혈' END, '서울');
-    END LOOP;
-    FOR i IN 1 .. 9 LOOP
-        INSERT INTO DONATION VALUES (SEQ_DONATION.NEXTVAL, 'user02', DATE '2026-09-20' - (9 - i) * 50,
-                                     CASE WHEN MOD(i, 3) = 0 THEN '혈장' ELSE '전혈' END, '부산');
+    FOR k IN 1 .. 20 LOOP
+        v_id := 'user' || LPAD(k, 2, '0');
+        INSERT INTO MEMBER VALUES (v_id, '1234', v_names(k),
+            '010-' || LPAD(2000 + (k - 1) * 137, 4, '0') || '-' || LPAD(MOD(5000 + (k - 1) * 311, 10000), 4, '0'), v_addrs(k));
+
+        -- 마지막 헌혈일부터 거꾸로 날짜를 만들고 (혈장 다음은 30일, 그 외 60일 간격), 오래된 것부터 INSERT
+        v_don.DELETE;
+        v_day := TO_DATE(v_last(k), 'YYYY-MM-DD');
+        FOR i IN 0 .. v_counts(k) - 1 LOOP
+            v_don(i).member_id       := v_id;
+            v_don(i).donation_date   := v_day;
+            v_don(i).donation_type   := CASE WHEN MOD(i, 3) = 1 THEN '혈장' WHEN MOD(i, 7) = 5 THEN '혈소판' ELSE '전혈' END;
+            v_don(i).donation_region := CASE WHEN MOD(i, 5) = 3 THEN '경기' ELSE v_region(k) END;
+            v_day := v_day - CASE WHEN MOD(i, 3) = 1 THEN 30 ELSE 60 END;
+        END LOOP;
+        FOR i IN REVERSE 0 .. v_counts(k) - 1 LOOP
+            INSERT INTO DONATION VALUES (SEQ_DONATION.NEXTVAL, v_id, v_don(i).donation_date,
+                                         v_don(i).donation_type, v_don(i).donation_region);
+        END LOOP;
     END LOOP;
 END;
 /

@@ -269,7 +269,7 @@ public class MemoryBloodRepository implements BloodRepository {
             {"노하은", "경기도 고양시 일산동구 중앙로 40"}, {"서동현", "대전광역시 중구 대종로 7"}};
         for (int i = 0; i < people.length; i++) {
             String id = String.format("user%02d", i + 1);
-            members.put(id, new Member(id, "1234", people[i][0], String.format("010-%04d-%04d", 2000 + i * 137, 5000 + i * 311), people[i][1]));
+            members.put(id, new Member(id, "1234", people[i][0], String.format("010-%04d-%04d", 2000 + i * 137, (5000 + i * 311) % 10000), people[i][1]));
         }
 
         addBenefit(1, "첫 헌혈 환영 선물", 1, null, null, "기념품", null, null);
